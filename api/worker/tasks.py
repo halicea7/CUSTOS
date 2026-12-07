@@ -21,11 +21,21 @@ from crypto import decrypt
 from database import async_session_factory
 from enums import BLOCKING_SEVERITIES, RunStatus, SubmissionStatus
 from github_client import post_github_check
-from intake import check_repo_for_updates
-from models import AppConfig, AttackChain, Finding, LlmRun, Repo, SelfScan, SelfScanFinding, Submission
+from intake import check_repo_for_updates, queue_code_health
+from models import (
+    AppConfig,
+    AttackChain,
+    CodeHealthReport,
+    Finding,
+    LlmRun,
+    Repo,
+    SelfScan,
+    SelfScanFinding,
+    Submission,
+)
 from redis_util import LLM_ACTIVE_SET, llm_lock_key, llm_start_key
 from schemas import AppConfigResponse
-from worker.analysis import chains
+from worker.analysis import chains, code_health
 from worker.analysis.carryover import apply_previous_false_positives, audit_carried
 from worker.analysis.clone import clone_repo, redact
 from worker.analysis.codeql import run_codeql as run_codeql_scan
@@ -343,6 +353,8 @@ async def analyze_submission(ctx, submission_id: str) -> None:
 
                 if cfg.codeql_enabled and ctx.get("redis"):
                     await ctx["redis"].enqueue_job("run_codeql", submission_id)
+                if cfg.code_health_enabled and ctx.get("redis") and not submission.pr_number:
+                    await queue_code_health(db, ctx["redis"], submission.id, "auto")
 
                 blocking = any(
                     f["severity"] in BLOCKING_SEVERITIES and not f.get("disposition") for f in all_findings
@@ -534,6 +546,95 @@ async def run_codeql(ctx, submission_id: str) -> None:
             await db.refresh(sub)
             note = f"CodeQL scan failed: {redact(str(exc) or type(exc).__name__, github_token)[:500]}"
             sub.error_message = "\n".join(filter(None, [sub.error_message, note]))
+            await db.commit()
+        finally:
+            if repo_path:
+                shutil.rmtree(repo_path, ignore_errors=True)
+
+
+_CODE_HEALTH_LLM_BUDGET = 300   # seconds for the verdict
+
+
+async def _code_health_verdict(report: CodeHealthReport, provider: LlmProvider, cfg: AppConfigResponse,
+                               metrics: dict, hotspots: list[dict], deadline: asyncio.Timeout) -> None:
+    """Fill in the grade, summary and items. Best effort: if the LLM can't answer, the
+    report keeps the metrics with a grade from the numbers alone and a note why."""
+    if not hotspots:
+        report.grade, report.items = code_health.metric_grade(metrics), []
+        report.summary = "Nothing stood out in the metrics, so no files were sent for review."
+        return
+    user_prompt, shown = code_health.prompt(metrics, hotspots, cfg.llm_max_content_chars)
+    budget = _CODE_HEALTH_LLM_BUDGET
+    if deadline.when() is not None:
+        budget = min(budget, deadline.when() - asyncio.get_running_loop().time() - 20)
+    report.model = provider.label
+    try:
+        if budget < 20:
+            raise LlmError("not enough time left in the job")
+        timeout = httpx.Timeout(settings.LLM_TIMEOUT_SECONDS, connect=15)
+        async with asyncio.timeout(budget), httpx.AsyncClient(timeout=timeout) as client:
+            try:
+                result = await complete(client, provider, user_prompt, code_health.SPEC)
+            except InvalidJson:
+                result = await complete(client, provider, user_prompt, code_health.SPEC)
+    except (TimeoutError, LlmError) as exc:
+        note = f"no answer within {int(budget)}s" if isinstance(exc, TimeoutError) else str(exc)
+        report.grade, report.items = code_health.metric_grade(metrics), []
+        report.error = f"LLM review didn't complete ({note[:400]}); the grade is from the metrics alone."
+        return
+    report.grade, report.summary, report.items, dropped = code_health.validate(result.value or {}, shown, metrics)
+    report.prompt_tokens, report.completion_tokens = result.prompt_tokens, result.completion_tokens
+    if dropped:
+        report.error = (f"{dropped} of the model's suggestions were dropped: they pointed at code it wasn't "
+                        f"shown, repeated another, or went past {code_health.MAX_SPLITS} \"split this function\" items.")
+
+
+async def run_code_health(ctx, submission_id: str) -> None:
+    """Code health for one already-scanned commit: tool metrics plus an LLM verdict on bloat.
+
+    Its own job, like CodeQL, so it never shares the main scan's time budget. Advisory
+    only: the result is a CodeHealthReport, never a Finding.
+    """
+    repo_path: str | None = None
+    async with async_session_factory() as db:
+        sub = await db.get(Submission, UUID(submission_id))
+        if not sub:
+            logger.error("Submission %s not found for code health", submission_id)
+            return
+        report = (await db.execute(
+            select(CodeHealthReport).where(CodeHealthReport.submission_id == sub.id)
+        )).scalar_one_or_none()
+        if report is None:
+            report = CodeHealthReport(submission_id=sub.id, status="queued", requested_by="auto")
+            db.add(report)
+        report.status, report.error = "running", None
+        await db.commit()
+        cfg = await load_app_config(db)
+        provider = await _llm_provider(db, cfg)
+        github_token = await _repo_token(db, sub.repo_full_name)
+        started = time.monotonic()
+        try:
+            async with _job_deadline(cfg.worker_job_timeout) as deadline:
+                repo_path = await clone_repo(
+                    url=sub.repo_url, sha=sub.commit_sha,
+                    base_dir=settings.CLONE_BASE_DIR, github_token=github_token,
+                )
+                metrics, hotspots = await code_health.measure(repo_path)
+                report.metrics = metrics
+                await _code_health_verdict(report, provider, cfg, metrics, hotspots, deadline)
+                report.status = "complete"
+                report.duration_seconds = round(time.monotonic() - started, 1)
+                report.finished_at = _now()
+                await db.commit()
+                logger.info("Code health for %s: %s, %d item(s)", submission_id, report.grade, len(report.items or []))
+        except Exception as exc:
+            logger.exception("Code health failed for submission %s", submission_id)
+            await db.rollback()
+            await db.refresh(report)
+            report.status = "failed"
+            report.error = redact(str(exc) or type(exc).__name__, github_token)[:1000]
+            report.duration_seconds = round(time.monotonic() - started, 1)
+            report.finished_at = _now()
             await db.commit()
         finally:
             if repo_path:

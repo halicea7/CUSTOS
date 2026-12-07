@@ -283,3 +283,32 @@ class AttackChain(Base):
     poc_model: Mapped[str | None] = mapped_column(Text)
     poc_generated_by: Mapped[str | None] = mapped_column(Text)
     poc_generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class CodeHealthReport(Base):
+    """One run's code-health report: tool metrics plus the LLM's verdict on bloat.
+
+    Advisory only: never a Finding, so never part of triage, sign-off or the GitHub
+    check. status: queued | running | complete | failed. items: [{"ref", "file",
+    "line_start", "line_end", "category", "title", "problem", "simpler", "effort"}].
+    """
+
+    __tablename__ = "code_health_reports"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    submission_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("submissions.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    grade: Mapped[str | None] = mapped_column(Text)
+    summary: Mapped[str | None] = mapped_column(Text)
+    items: Mapped[list | None] = mapped_column(sa.JSON)
+    metrics: Mapped[dict | None] = mapped_column(sa.JSON)
+    model: Mapped[str | None] = mapped_column(Text)
+    error: Mapped[str | None] = mapped_column(Text)
+    prompt_tokens: Mapped[int | None] = mapped_column(Integer)
+    completion_tokens: Mapped[int | None] = mapped_column(Integer)
+    duration_seconds: Mapped[float | None] = mapped_column(sa.Float)
+    requested_by: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _created_at()
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

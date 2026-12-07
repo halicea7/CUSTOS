@@ -34,6 +34,17 @@ export async function rerunLlm(id) {
   return res.data;
 }
 
+// Code health report (admin-only, advisory): tool metrics plus an LLM verdict on bloat.
+export async function getCodeHealth(id) {
+  const res = await api.get(`/submissions/${id}/code-health`);
+  return res.data;
+}
+
+export async function runCodeHealth(id) {
+  const res = await api.post(`/submissions/${id}/code-health`);
+  return res.data;
+}
+
 export async function rescanSubmission(id) {
   const res = await api.post(`/submissions/${id}/rescan`);
   return res.data;

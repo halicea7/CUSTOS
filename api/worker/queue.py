@@ -14,6 +14,7 @@ from worker.tasks import (
     check_repos_for_updates,
     reap_stale_jobs,
     rerun_llm,
+    run_code_health,
     run_codeql,
     scan_self,
 )
@@ -63,7 +64,7 @@ _max_jobs, _job_timeout = _load_worker_limits()
 
 
 class WorkerSettings:
-    functions = [analyze_submission, rerun_llm, scan_self, run_codeql]
+    functions = [analyze_submission, rerun_llm, scan_self, run_codeql, run_code_health]
     cron_jobs = [
         arq_cron(scan_self, weekday={0}, hour=2, minute=0),  # Monday 02:00 UTC
         arq_cron(reap_stale_jobs, minute=set(range(0, 60, 10)), run_at_startup=True),

@@ -18,6 +18,7 @@ const ACTIONS = {
   repo_token_replaced: ["Replaced the GitHub token", "var(--accent)"],
   repo_tracked_ref_changed: ["Changed the tracked branch", "var(--accent)"],
   repo_checked: ["Checked for updates", "var(--text3)"],
+  repo_rescanned: ["Forced a fresh scan", "var(--accent)"],
   repo_shared: ["Shared repository", "var(--accent)"],
   repo_unshared: ["Stopped sharing repository", "var(--text3)"],
   false_positive: ["Marked false positive", "var(--ok)"],
@@ -40,6 +41,8 @@ const ACTIONS = {
   retention_changed: ["Changed Bedrock data retention", "var(--high)"],
   self_check: ["Ran a self-check", "var(--text3)"],
   llm_rerun: ["Re-ran the LLM review", "var(--accent)"],
+  submission_rescanned: ["Ran a full rescan", "var(--accent)"],
+  code_health_requested: ["Ran a code health report", "var(--text3)"],
 };
 const TRIAGE = new Set(["false_positive", "confirmed", "escalated"]);
 const FILTERS = [["all", "All"], ["triage", "Triage"], ["repos", "Repositories"], ["access", "Sign-ins"], ["admin", "Admin"]];

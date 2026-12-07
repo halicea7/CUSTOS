@@ -16,6 +16,7 @@ import {
   useReturnSignoff, useSignOff, useSignoffs, useSubmission, useSubmissionFindings,
 } from "../api/queries.js";
 import Chains, { chainGatePending, resolveChains } from "../components/submission/Chains.jsx";
+import CodeHealth from "../components/submission/CodeHealth.jsx";
 import { errorMessage } from "../api/errors.js";
 import { useToast } from "../components/Toast.jsx";
 
@@ -669,6 +670,7 @@ export default function Submission() {
               <Chains resolved={chainList} selected={chainOn} onSelect={selectChain}
                 analysis={chainsData?.analysis} enabled={chainsData?.enabled !== false}
                 submissionId={id} isAdmin={isAdmin} />
+              {isAdmin && <CodeHealth sub={sub} />}
               <LlmRuns submissionId={id} />
               <Keys />
             </div>

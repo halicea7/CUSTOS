@@ -463,6 +463,19 @@ button.tile:disabled, button.tile:disabled:hover { cursor: default; transform: n
 .poc-note h4 { margin: 0 0 4px; font-size: .7rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--text3); }
 .poc-note p { margin: 0; font-size: .86rem; color: var(--text2); line-height: 1.5; }
 .poc-step { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; background: var(--raised2); font-size: .86rem; display: flex; flex-direction: column; gap: 8px; }
+/* Code health report */
+.health-body { display: flex; flex-direction: column; gap: 14px; }
+.health-body h4 { margin: 4px 0 0; font-size: .7rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--text3); }
+.hstats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.hstat { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--raised2); }
+.hstat .v { font-size: 1.15rem; color: var(--text); }
+.hstat .lbl { font-size: .72rem; color: var(--text3); margin-top: 2px; }
+.hitem { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: var(--raised2); font-size: .86rem; display: flex; flex-direction: column; gap: 6px; }
+.hitem .path { font-size: .78rem; }
+.hsimpler { border-left: 2px solid var(--ok); padding-left: 10px; color: var(--text2); }
+.hsimpler .lbl { font-size: .68rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--ok); }
+.hlist { margin: 0; padding-left: 18px; font-size: .82rem; color: var(--text2); display: flex; flex-direction: column; gap: 3px; overflow-wrap: anywhere; }
+@media (max-width: 560px) { .hstats { grid-template-columns: repeat(2, 1fr); } }
 .poc-commands { margin: 0; padding: 10px 12px; padding-right: 70px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border); font-family: var(--mono); font-size: .8rem; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
 .flist.chain-mode .frow:not(.chain-hl) { opacity: .28; }
 .flist.chain-mode .frow.chain-hl { box-shadow: inset 3px 0 0 var(--accent); }

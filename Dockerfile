@@ -34,6 +34,7 @@ HEALTHCHECK --interval=15s --timeout=3s --retries=5 \
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips=*"]
 
 # ── worker: git + Semgrep + Gitleaks + pip-audit + npm + Bandit + OSV + Checkov + CodeQL
+#    + code health (lizard, vulture, jscpd)
 FROM base AS worker
 ARG GITLEAKS_VERSION=8.21.2
 # CodeQL (optional layer, off by default in Settings): one bundle covers every
@@ -41,6 +42,10 @@ ARG GITLEAKS_VERSION=8.21.2
 # Ruby — the ones it can extract from source with no build step).
 ARG CODEQL_VERSION=2.27.4
 ARG BANDIT_VERSION=1.9.4
+# Code health metrics (optional report, off by default in Settings): small, so always installed.
+ARG LIZARD_VERSION=1.26.1
+ARG VULTURE_VERSION=2.16
+ARG JSCPD_VERSION=5.4.3
 ARG OSV_SCANNER_VERSION=2.7.0
 # Checkov gets its own venv too: it pins dozens of libraries.
 ARG CHECKOV_VERSION=3.3.29
@@ -65,6 +70,8 @@ RUN apt-get update \
     | tar -xz -C /opt \
  && ln -s /opt/codeql/codeql /usr/local/bin/codeql \
  && pip install semgrep pip-audit "bandit==${BANDIT_VERSION}" \
+    "lizard==${LIZARD_VERSION}" "vulture==${VULTURE_VERSION}" \
+ && npm install -g --no-audit --no-fund "jscpd@${JSCPD_VERSION}" \
  && python -m venv /opt/checkov \
  && /opt/checkov/bin/pip install "checkov==${CHECKOV_VERSION}" \
  && ln -s /opt/checkov/bin/checkov /usr/local/bin/checkov \

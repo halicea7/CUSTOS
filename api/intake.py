@@ -7,12 +7,12 @@ Redis and the ARQ pool: app.state in the API, ctx["redis"] in the worker.
 import logging
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from crypto import decrypt
 from enums import SubmissionStatus
 from github_client import list_scan_targets, post_github_check
-from models import Repo, Submission
+from models import CodeHealthReport, Repo, Submission
 
 logger = logging.getLogger(__name__)
 
@@ -157,3 +157,13 @@ async def rescan_repo_head(db, redis, arq_pool, repo_rec: Repo) -> dict:
     await db.commit()
     logger.info("Forced rescan of %s@%s (submission %s)", repo_rec.repo_full_name, sha, submission.id)
     return {"queued": True, "submission_id": str(submission.id), "commit_sha": sha, "branch": head["branch"]}
+
+
+async def queue_code_health(db, arq_pool, submission_id, requested_by: str) -> CodeHealthReport:
+    """Mark the run's code-health report queued (replacing any earlier one) and queue the job."""
+    await db.execute(delete(CodeHealthReport).where(CodeHealthReport.submission_id == submission_id))
+    report = CodeHealthReport(submission_id=submission_id, status="queued", requested_by=requested_by)
+    db.add(report)
+    await db.commit()
+    await arq_pool.enqueue_job("run_code_health", str(submission_id))
+    return report

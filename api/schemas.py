@@ -256,6 +256,9 @@ class AppConfigResponse(BaseModel):
     # Off by default: much slower than the rest of the scan, so it runs as its
     # own follow-up job rather than sharing the main scan's time budget.
     codeql_enabled: bool = False
+    # Code health: complexity/duplication/dead-code metrics plus an LLM verdict on
+    # bloat, for default-branch scans. Advisory only, admin-only, never a finding.
+    code_health_enabled: bool = False
     # Attack chains: an LLM pass over each run's findings; critical/high chains can gate sign-off.
     chains_enabled: bool = True
     chain_gate: bool = True
@@ -315,6 +318,7 @@ class AppConfigUpdateRequest(BaseModel):
     llm_max_content_chars: int | None = Field(None, ge=1_000, le=2_000_000)
     extra_scanners: list[Literal["bandit", "osv", "checkov"]] | None = None
     codeql_enabled: bool | None = None
+    code_health_enabled: bool | None = None
     chains_enabled: bool | None = None
     chain_gate: bool | None = None
     verify_llm_findings: bool | None = None

@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getActiveLlmJobs, getLlmRuns, getLlmStatus, getSubmission, getSubmissionFindings,
-  listSubmissions, rerunLlm, rescanSubmission, signOff, deleteSubmission, getQueueOverview, getComparison,
+  listSubmissions, rerunLlm, rescanSubmission, getCodeHealth, runCodeHealth, signOff, deleteSubmission, getQueueOverview, getComparison,
   getChains, getSignoffs, returnSignoff, generateChainPoc, getChainPoc, clearChainPoc,
 } from "./submissions.js";
 import { applyAgentTriage, getFindingAudit, setDispositions } from "./findings.js";
@@ -16,6 +16,7 @@ export const keys = {
   findings: (id) => ["submission", id, "findings"],
   comparison: (id) => ["submission", id, "compare"],
   chains: (id) => ["submission", id, "chains"],
+  codeHealth: (id) => ["submission", id, "code-health"],
   chainPoc: (id, chainId) => ["submission", id, "chains", chainId, "poc"],
   signoffs: (id) => ["submission", id, "signoffs"],
   audit: (findingId) => ["finding", findingId, "audit"],
@@ -218,6 +219,25 @@ export function useRerunLlm(id) {
       qc.setQueryData(keys.llmStatus(id), { status: "queued", elapsed: 0, estimated: 90, progress: 0 });
       qc.invalidateQueries({ queryKey: keys.llmActive });
     },
+  });
+}
+
+export const HEALTH_ACTIVE = new Set(["queued", "running"]);
+
+export function useCodeHealth(id, enabled) {
+  return useQuery({
+    queryKey: keys.codeHealth(id),
+    queryFn: () => getCodeHealth(id),
+    enabled,
+    refetchInterval: (q) => (HEALTH_ACTIVE.has(q.state.data?.status) ? 3000 : false),
+  });
+}
+
+export function useRunCodeHealth(id) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => runCodeHealth(id),
+    onSuccess: (report) => qc.setQueryData(keys.codeHealth(id), report),
   });
 }
 

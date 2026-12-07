@@ -24,14 +24,15 @@ GitHub ← update check (scheduled / button) or → webhook → API → ARQ work
 9. [Self-update](#self-update)
 10. [SAST tools](#sast-tools)
 11. [CodeQL](#codeql)
-12. [AI review checks](#ai-review-checks)
-13. [Reviewing findings](#reviewing-findings)
-14. [Reports and AI coding agents](#reports-and-ai-coding-agents)
-15. [Connecting repositories](#connecting-repositories)
-16. [Users and access](#users-and-access)
-17. [Security model](#security-model)
-18. [Testing and CI](#testing-and-ci)
-19. [Useful commands](#useful-commands)
+12. [Code health](#code-health)
+13. [AI review checks](#ai-review-checks)
+14. [Reviewing findings](#reviewing-findings)
+15. [Reports and AI coding agents](#reports-and-ai-coding-agents)
+16. [Connecting repositories](#connecting-repositories)
+17. [Users and access](#users-and-access)
+18. [Security model](#security-model)
+19. [Testing and CI](#testing-and-ci)
+20. [Useful commands](#useful-commands)
 
 ---
 
@@ -340,6 +341,23 @@ In Docker it's installed in the `worker` image target (one combined bundle, so n
 
 ---
 
+## Code health
+
+Optional, off by default (**Settings → Analysis → Code health**), and **admins only**: a report on whether a codebase is convoluted or bloated — the over-abstraction, duplication and dead code that piles up when code is written quickly, often with AI assistants, without someone pushing back. It's advisory: nothing in it is a finding, and it never affects triage, sign-off or the GitHub check.
+
+It's built in two layers, so the verdict rests on evidence rather than the model's taste:
+
+1. **Measure, locally, no LLM:** [lizard](https://github.com/terryyin/lizard) (each function's cyclomatic complexity and length, most languages), [jscpd](https://github.com/kucherenko/jscpd) (copy-pasted blocks across files) and [vulture](https://github.com/jendrikseipp/vulture) (possibly-unused Python code; functions a framework calls through a decorator, like routes and validators, are left out). Tests, vendored code, minified files and migrations don't count.
+2. **Judge:** files are ranked by those numbers, and only the worst dozen or so go to the configured LLM with the reasons they scored. It returns a grade (**Lean / Some bloat / Overbuilt**), a short summary and up to 10 concrete suggestions, each with a location, what's overbuilt and what the simpler shape would be. Suggestions pointing at code the model wasn't shown are dropped. Sending only the hotspots keeps the cost flat on a big repository; if the LLM doesn't answer, the report keeps the metrics with a grade from the numbers alone.
+
+**When it runs.** With the setting on, every **default-branch** scan queues one as its own follow-up job, like CodeQL, so it never shares the main scan's time budget. Pull request runs don't get one automatically (a burst of PRs shouldn't queue a burst of reports). Any run can get one on demand from the **Code health** panel on its page — with the setting off and on PR runs too.
+
+**Handing it to an agent.** **↓ CODE_HEALTH.md** exports the report for an AI coding agent, worded like REMEDIATIONS.md: suggestions the repository's team decides on. The rules differ because these are refactors: behaviour must stay identical, tests run before and after each change, simplify by removing rather than adding, and leave input validation, auth, escaping and exported names alone even when they look redundant. The agent finishes with a verdict table (`agree` / `disagree` / `unsure`).
+
+The three tools are small, so they're always installed: in the Docker `worker` image, and on a host by `./custos setup` (lizard and vulture into `.venv`, jscpd into `.code-health/`). A tool that's missing is noted in the report and its numbers are left out.
+
+---
+
 ## AI review checks
 
 LLM reviewers over-report, so every AI finding is checked before it is saved (Settings → Analysis → **AI checks**):
@@ -431,6 +449,7 @@ Custos analyses untrusted code, so the worker treats every repository as hostile
 - **Jobs can't hang.** Each job enforces its own deadline just inside `worker_job_timeout`, so an overrun is recorded as failed immediately; a worker restart mid-job leaves the row for ARQ's retry to resume, and a reaper catches anything else.
 - **Where code goes.** With the default Ollama provider, code never leaves your infrastructure. With the Responses API provider it is sent to the configured server (`store: false`); with Amazon Bedrock, to AWS in the chosen region, under the data-retention mode shown in Settings. API keys are encrypted at rest and write-only through the API. A Responses API key is bound to the host it was saved for (so changing settings can't redirect it) and never sent over plain HTTP to a non-local host; a Bedrock key only goes to URLs Custos builds from the region name.
 - **Scanners can't be silenced by the repo.** `# nosec` comments and a repo's own `.bandit`, `osv-scanner.toml` and `.checkov.yaml` are ignored (a `.checkov.yaml` could otherwise skip checks or point Checkov at the repo's own Python checks).
+- **Code health's tools can't be pointed elsewhere by the repo, and run none of its code.** lizard, jscpd and vulture each get a Custos-owned config (so a repo's `whitelizard.txt`, `.jscpd.json` or `[tool.vulture]` section can't hide anything) and only parse files.
 - **CodeQL never builds or runs the scanned repo.** It's limited to the languages it can extract straight from source (Python, JavaScript/TypeScript, Ruby); the compiled languages that would need its autobuild — running the repo's own build tooling — aren't supported.
 - **Pasted agent results are untrusted.** Rows only ever apply to findings of the same run, reasons are stored as plain text, and nothing is applied without the analyst's review.
 - **Exploitation PoCs are never run by Custos.** Generating, reading and clearing one is admin-only; it's written out as text for a human to read and run themselves, nowhere else, and it's refused outright for a chain that's no longer live. Everyone else who can see the run sees only that one exists and who made it.

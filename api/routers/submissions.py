@@ -1,4 +1,5 @@
 import time
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import activity
@@ -8,12 +9,12 @@ from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from access import can_see_group, get_visible_submission, restrict_to_visible
-from app_config import SELF_UPDATE_REPO
+from app_config import SELF_UPDATE_REPO, load_app_config
 from auth import get_current_user, require_admin
 from database import get_db
 from enums import BLOCKING_SEVERITIES, SEVERITY_ORDER, SubmissionStatus
-from intake import queue_submission
-from models import AppConfig, AuditLog, Finding, LlmRun, Repo, RepoGroup, Submission, User
+from intake import queue_code_health, queue_submission
+from models import AppConfig, AuditLog, CodeHealthReport, Finding, LlmRun, Repo, RepoGroup, Submission, User
 from redis_util import ARQ_QUEUE, LLM_ACTIVE_SET, llm_job_key, llm_lock_key, llm_start_key
 from schemas import FindingResponse, LlmRunResponse, SubmissionListResponse, SubmissionResponse
 from worker.analysis.carryover import is_same_issue
@@ -380,3 +381,57 @@ async def llm_status(
         if info is None or info.success:
             return {"status": "complete", "elapsed": round(elapsed, 1), "estimated": estimated, "progress": 1.0}
     return {"status": "failed", "elapsed": round(elapsed, 1), "estimated": estimated, "progress": 0}
+
+
+_HEALTH_STALE = timedelta(hours=2)   # a queued/running report older than this was lost with its worker
+
+
+def _health_response(report: CodeHealthReport | None, sub: Submission, enabled: bool) -> dict:
+    base = {"enabled": enabled, "is_pr": bool(sub.pr_number)}
+    if report is None:
+        return {**base, "status": "none"}
+    return {**base, **{c: getattr(report, c) for c in (
+        "status", "grade", "summary", "items", "metrics", "model", "error", "prompt_tokens",
+        "completion_tokens", "duration_seconds", "requested_by", "created_at", "finished_at")}}
+
+
+async def _health_report(db: AsyncSession, sub: Submission) -> CodeHealthReport | None:
+    return (await db.execute(
+        select(CodeHealthReport).where(CodeHealthReport.submission_id == sub.id)
+    )).scalar_one_or_none()
+
+
+@router.get("/{submission_id}/code-health")
+async def get_code_health(
+    sub: Submission = Depends(get_visible_submission),
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_admin),
+):
+    """The run's code-health report (admins only; advisory, never part of triage)."""
+    cfg = await load_app_config(db)
+    return _health_response(await _health_report(db, sub), sub, cfg.code_health_enabled)
+
+
+@router.post("/{submission_id}/code-health", status_code=status.HTTP_202_ACCEPTED)
+async def run_code_health(
+    request: Request,
+    sub: Submission = Depends(get_visible_submission),
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """Queue a fresh code-health report for this commit, replacing any earlier one.
+
+    Works with the Settings toggle off and on PR runs too: the toggle only decides
+    whether default-branch scans get one automatically.
+    """
+    existing = await _health_report(db, sub)
+    if existing and existing.status in ("queued", "running") and existing.created_at > datetime.now(UTC) - _HEALTH_STALE:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A code health report is already in progress")
+    repo = (await db.execute(select(Repo).where(Repo.repo_full_name == sub.repo_full_name))).scalar_one_or_none()
+    if not repo:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Repository is no longer tracked")
+    report = await queue_code_health(db, request.app.state.arq_pool, sub.id, admin.username)
+    activity.record(db, admin.username, "code_health_requested", f"{sub.repo_full_name}@{sub.commit_sha[:7]}")
+    await db.commit()
+    cfg = await load_app_config(db)
+    return _health_response(report, sub, cfg.code_health_enabled)

@@ -661,6 +661,7 @@ function AnalysisTab({ theme }) {
         llm_max_content_chars: Number(draft.llm_max_content_chars),
         extra_scanners: EXTRA_SCANNERS.map(o => o.value).filter(v => (draft.extra_scanners || []).includes(v)),
         codeql_enabled: !!draft.codeql_enabled,
+        code_health_enabled: !!draft.code_health_enabled,
         chains_enabled: !!draft.chains_enabled,
         verify_llm_findings: !!draft.verify_llm_findings,
         chain_gate: !!draft.chain_gate,
@@ -1194,6 +1195,26 @@ function AnalysisTab({ theme }) {
               CodeQL license covers open-source code on GitHub.com; automated use on private code needs a GitHub
               Advanced Security license. That&rsquo;s on whoever enables this, the same as registering a SentinelOne
               account below.
+            </div>
+          </Field>
+        </div>
+      </SectionCard>
+
+      <SectionCard theme={t} title="Code health" subtitle="is the code convoluted or bloated? — off by default, admins only">
+        <div style={{ maxWidth: 600 }}>
+          <Field theme={t} label="Report on default-branch scans">
+            <Toggle theme={t} value={!!draft.code_health_enabled} onChange={v => update({ code_health_enabled: v })}
+              label={draft.code_health_enabled ? "On" : "Off"} />
+            <div style={hint}>
+              Measures every function&rsquo;s complexity and length (lizard), copy-pasted blocks (jscpd) and possibly
+              unused Python code (vulture), then sends only the worst-scoring files to the LLM to say what&rsquo;s
+              overbuilt and what the simpler version would be. It runs as its own pass after a scan, on default-branch
+              scans only, so a burst of pull requests doesn&rsquo;t queue a burst of reports.
+            </div>
+            <div style={hint}>
+              Advisory only: it never adds findings, gates sign-off or touches the GitHub check, and only admins see
+              it. Any run can get one on demand from its own page, with this off and on pull requests too, and each
+              report exports a CODE_HEALTH.md an AI coding agent can work through (refactors only, behaviour unchanged).
             </div>
           </Field>
         </div>
